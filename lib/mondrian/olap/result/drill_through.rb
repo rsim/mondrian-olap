@@ -715,11 +715,12 @@ module Mondrian
         # The members whose descendants the role grants completely, found from the root members down.
         def self.accessible_member_roots(hierarchy, role, schema_reader)
           access_details = role.getAccessDetails(hierarchy)
+          denied_expansion_depth = deepest_top_level_depth(hierarchy, role)
           member_roots = []
           members = schema_reader.getHierarchyRootMembers(hierarchy).to_a
           while member = members.shift
             access = role.getAccess(member)
-            if expand_member?(member, access, access_details)
+            if expand_member?(member, access, access_details, denied_expansion_depth)
               members.concat(schema_reader.getMemberChildren(member).to_a)
             elsif access != NONE_ACCESS && !hidden_by_rollup_policy?(member, access, access_details)
               member_roots << member
@@ -731,10 +732,20 @@ module Mondrian
         # A member above the top level of the hierarchy grant, or one the role grants partly above the
         # bottom level, is replaced by its children. The levels below the bottom level are not
         # accessible and their rows belong to the bottom level member.
-        def self.expand_member?(member, access, access_details)
+        # A denied member above the denied expansion depth is replaced by its children as well,
+        # because a role of a union may grant its descendants.
+        def self.expand_member?(member, access, access_details, denied_expansion_depth)
           depth = member.getLevel.getDepth
           depth < access_details.getTopLevelDepth ||
+          access == NONE_ACCESS && depth < denied_expansion_depth ||
           depth < access_details.getBottomLevelDepth && partly_accessible?(member, access, access_details)
+        end
+
+        # Mondrian UnionHierarchyAccessImpl returns the smallest top level depth of the union roles.
+        # A role denies the members above its own top level, also the ancestors of the members it grants,
+        # so the union role denies them when no other role grants them.
+        def self.deepest_top_level_depth(hierarchy, role)
+          union_roles(role).filter_map { |union_role| union_role.getAccessDetails(hierarchy)&.getTopLevelDepth }.max
         end
 
         FULL_ROLLUP = Java::MondrianOlap::Role::RollupPolicy::FULL

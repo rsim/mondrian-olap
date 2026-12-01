@@ -1522,13 +1522,13 @@ describe "Query" do
 
   describe "drill through cell with several roles" do
     before(:all) do
-      customers_role = lambda do |name, member_name, hierarchy_options = {}|
+      customers_role = lambda do |name, member, hierarchy_options = {}|
         Mondrian::OLAP::Schema::Role.new(name) do
           schema_grant access: 'none' do
             cube_grant cube: 'Sales', access: 'all' do
-              if member_name
+              if member
                 hierarchy_grant hierarchy_options.merge(hierarchy: '[Customers]', access: 'custom') do
-                  member_grant member: "[Customers].[#{member_name}]", access: 'all'
+                  member_grant member: member, access: 'all'
                 end
               end
             end
@@ -1536,10 +1536,12 @@ describe "Query" do
         end
       end
       roles = [
-        customers_role.call('USA states', 'USA', bottom_level: '[Customers].[State Province]'),
-        customers_role.call('Canada', 'Canada'),
-        customers_role.call('Mexico', 'Mexico'),
-        customers_role.call('All customers', nil)
+        customers_role.call('USA states', '[Customers].[USA]', bottom_level: '[Customers].[State Province]'),
+        customers_role.call('Canada', '[Customers].[Canada]'),
+        customers_role.call('Mexico', '[Customers].[Mexico]'),
+        customers_role.call('All customers', nil),
+        customers_role.call('California', '[Customers].[USA].[CA]', top_level: '[Customers].[State Province]'),
+        customers_role.call('Burnaby', '[Customers].[Canada].[BC].[Burnaby]', top_level: '[Customers].[City]')
       ]
       roles_xml = roles.map { |role| Nokogiri::XML(role.to_xml).root.to_xml }.join("\n")
       catalog_content = File.read(CATALOG_FILE).sub('</Schema>', "#{roles_xml}\n</Schema>")
@@ -1588,6 +1590,18 @@ describe "Query" do
     it "should return every level when a role grants the whole hierarchy" do
       rows = drill_through(['USA states', 'All customers'], return: ['[Customers].[Country]', '[Customers].[City]']).rows
       assert_equal customer_rows_count(%w(USA Canada Mexico)), rows.size
+    end
+
+    it "should return the rows of a member that a role grants below the top level of another role" do
+      @roles_olap.role_names = ['California', 'Burnaby']
+      result = @roles_olap.from('Sales').columns('[Measures].[Unit Sales]').
+        rows('[Customers].[Canada].[BC].[Burnaby]').execute
+      rows = result.drill_through(row: 0, column: 0, return: ['[Customers].[City]']).rows
+      assert_equal @sql.select_value(<<~SQL).to_i, rows.size
+        SELECT COUNT(*) FROM sales, customers
+        WHERE sales.customer_id = customers.id AND customers.city = 'Burnaby'
+      SQL
+      assert_equal ['Burnaby'], rows.flatten.uniq
     end
   end
 
