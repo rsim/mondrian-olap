@@ -1645,6 +1645,19 @@ describe "Query" do
     it "should not read the SQL clauses from a member key that contains SQL keywords" do
       assert_equal granted_drink_rows.size, drink_rows_with_key("x from #{quoted_identifier('sales')} where 1 = 1 -- ").size
     end
+
+    it "should find the SQL clauses outside a string literal with a quote escaped by a backslash" do
+      # The BigQuery dialect escapes a backslash and a quote in a string literal with a backslash.
+      backslash_escaping_dialect = Object.new
+      def backslash_escaping_dialect.quoteStringLiteral(buffer, value)
+        buffer.append("'#{value.gsub('\\') { '\\\\' }.gsub("'") { "\\'" }}'")
+      end
+      key_literal = "'x\\' from t where 1 = 1 or k = \\''"
+      sql = "select a from s where s.k = #{key_literal} order by a"
+      clauses = Mondrian::OLAP::Result::DrillThrough.sql_clauses_match(sql,
+        /\Aselect (.*) from (.*) where (.*) order by (.*)\Z/m, backslash_escaping_dialect)
+      assert_equal ['a', 's', "s.k = #{key_literal}", 'a'], clauses
+    end
   end
 
   describe "drill through cell with several roles" do

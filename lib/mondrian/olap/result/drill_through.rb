@@ -141,30 +141,31 @@ module Mondrian
           return_expressions = return_fields.map { |field| field[:member] } +
             role_conditions.flat_map { |condition| condition[:levels] }
 
+          dialect = result.getCube.getSchema.getDialect
           sql_non_extended = rolap_cell.getDrillThroughSQL(return_expressions, false)
           sql_extended = rolap_cell.getDrillThroughSQL(return_expressions, true)
 
-          if clauses = sql_clauses_match(sql_non_extended, /\Aselect (.*) from (.*) where (.*) order by (.*)\Z/m)
+          if clauses = sql_clauses_match(sql_non_extended, /\Aselect (.*) from (.*) where (.*) order by (.*)\Z/m, dialect)
             _select, non_extended_from, non_extended_where = clauses
           # The latest Mondrian version sometimes returns sql_non_extended without order by
-          elsif clauses = sql_clauses_match(sql_non_extended, /\Aselect (.*) from (.*) where (.*)\Z/m)
+          elsif clauses = sql_clauses_match(sql_non_extended, /\Aselect (.*) from (.*) where (.*)\Z/m, dialect)
             _select, non_extended_from, non_extended_where = clauses
           # If drill through total measure with just all members selection
-          elsif clauses = sql_clauses_match(sql_non_extended, /\Aselect (.*) from (.*?)(?: order by (.*))?\Z/m)
+          elsif clauses = sql_clauses_match(sql_non_extended, /\Aselect (.*) from (.*?)(?: order by (.*))?\Z/m, dialect)
             non_extended_from = clauses[1]
             non_extended_where = "1 = 1" # dummy true condition
           else
             raise ArgumentError, "cannot parse drill through SQL: #{sql_non_extended}"
           end
 
-          if clauses = sql_clauses_match(sql_extended, /\Aselect (.*) from (.*) where (.*) order by (.*)\Z/m)
+          if clauses = sql_clauses_match(sql_extended, /\Aselect (.*) from (.*) where (.*) order by (.*)\Z/m, dialect)
             extended_select, extended_from, _where, extended_order_by = clauses
           # If only measures are selected then there will be no order by
-          elsif clauses = sql_clauses_match(sql_extended, /\Aselect (.*) from (.*) where (.*)\Z/m)
+          elsif clauses = sql_clauses_match(sql_extended, /\Aselect (.*) from (.*) where (.*)\Z/m, dialect)
             extended_select, extended_from = clauses
             extended_order_by = +''
           # If the cell and the return fields do not constrain any dimension table
-          elsif clauses = sql_clauses_match(sql_extended, /\Aselect (.*) from (.*?)(?: order by (.*))?\Z/m)
+          elsif clauses = sql_clauses_match(sql_extended, /\Aselect (.*) from (.*?)(?: order by (.*))?\Z/m, dialect)
             extended_select, extended_from, extended_order_by = clauses
             extended_order_by ||= +''
           else
@@ -829,18 +830,28 @@ module Mondrian
 
         # Mondrian writes the member keys of the cell as string literals into the drill through SQL, and a key
         # can contain an SQL keyword. The clauses are found in a copy of the SQL in which the characters inside
-        # each quoted text are replaced by underscores. Mondrian doubles a quote character inside a quoted text.
-        QUOTED_TEXT_REGEXP = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`/
+        # each quoted text are replaced by underscores. Mondrian doubles a quote character inside a quoted text,
+        # except that the BigQuery dialect escapes a quote in a string literal with a backslash.
+        QUOTED_IDENTIFIER_PATTERN = '"(?:[^"]|"")*"|`(?:[^`]|``)*`'
+        QUOTED_TEXT_REGEXP = /'(?:[^']|'')*'|#{QUOTED_IDENTIFIER_PATTERN}/
+        BACKSLASH_ESCAPED_QUOTED_TEXT_REGEXP = /'(?:[^'\\]|\\.|'')*'|#{QUOTED_IDENTIFIER_PATTERN}/
 
         # The clauses of the SQL which the regexp finds, or nil when the regexp does not match.
-        def self.sql_clauses_match(sql, clauses_regexp)
+        def self.sql_clauses_match(sql, clauses_regexp, dialect)
           # Mondrian returns no SQL for a cell which it cannot drill through.
           return unless sql
 
-          masked_sql = sql.gsub(QUOTED_TEXT_REGEXP) { |text| text[0] + '_' * (text.size - 2) + text[-1] }
+          masked_sql = sql.gsub(quoted_text_regexp(dialect)) { |text| text[0] + '_' * (text.size - 2) + text[-1] }
           return unless match = masked_sql.match(clauses_regexp)
 
           (1...match.size).map { |i| sql[match.begin(i)...match.end(i)] if match.begin(i) }
+        end
+
+        # A dialect which escapes a backslash in a string literal reads a backslash as an escape character.
+        def self.quoted_text_regexp(dialect)
+          buffer = Java::JavaLang::StringBuilder.new
+          dialect.quoteStringLiteral(buffer, '\\')
+          buffer.toString == "'\\\\'" ? BACKSLASH_ESCAPED_QUOTED_TEXT_REGEXP : QUOTED_TEXT_REGEXP
         end
 
         # The tables which join the fact table to the given tables, with the given tables.
