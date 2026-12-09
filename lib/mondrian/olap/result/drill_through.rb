@@ -699,8 +699,11 @@ module Mondrian
         # A fact row without a row of an outer joined table belongs to no member of its hierarchy, but it
         # matches the IS NULL condition of a granted member with a NULL key. The join conditions of the role
         # condition tables exclude these rows, as the inner joins of the Mondrian cell queries do.
+        # A Mondrian cell query adds the filter of a dimension table to its WHERE clause. The outer join of
+        # the drill through SQL does not filter the rows, so the role condition adds the table filters.
         def self.role_condition_sql(condition)
-          sql = ["(#{condition[:sql]})", *condition[:join_conditions]].join(' AND ')
+          table_filters = condition[:table_filters].map { |table_filter| "(#{table_filter})" }
+          sql = ["(#{condition[:sql]})", *condition[:join_conditions], *table_filters].join(' AND ')
           condition[:null_foreign_key] ? "#{sql} OR #{condition[:null_foreign_key]} IS NULL" : sql
         end
 
@@ -812,8 +815,15 @@ module Mondrian
             # No row is accessible when the role grants no member.
             sql: member_conditions.empty? ? '1 = 0' : member_conditions.join(' OR '),
             levels: levels,
-            join_conditions: joined_tables.map { |table| table.getJoinCondition.toString(options[:sql_query]) }
+            join_conditions: joined_tables.map { |table| table.getJoinCondition.toString(options[:sql_query]) },
+            table_filters: joined_tables.filter_map { |table| table_filter(table) }
           }
+        end
+
+        # Only a table relation has a filter, a view or an inline table has none.
+        def self.table_filter(star_table)
+          relation = star_table.getRelation
+          relation.getFilter if relation.respond_to?(:getFilter)
         end
 
         # The tables which join the fact table to the given tables, with the given tables.

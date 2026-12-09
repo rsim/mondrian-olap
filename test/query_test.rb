@@ -1547,6 +1547,20 @@ describe "Query" do
       assert_raises(ArgumentError) { sales_result.drill_through(row: 0, column: 0) }
     end
 
+    it "should apply the table filter of a dimension that only the role condition joins" do
+      female_customers_catalog = File.read(CATALOG_FILE).
+        sub(%r{<Table name="(customers)"/>}i, %q(<Table name="\1"><SQL>gender = 'F'</SQL></Table>))
+      connect_with_sales_role(catalog_content: female_customers_catalog) do
+        hierarchy_grant hierarchy: '[Customers]', access: 'custom', rollup_policy: 'partial' do
+          member_grant member: '[Customers].[USA]', access: 'all'
+        end
+      end
+      usa_result = @role_olap.from('Sales').columns('[Measures].[Unit Sales]').rows('[Customers].[USA]').execute
+      usa_rows = usa_result.drill_through(row: 0, column: 0, return: ['[Measures].[Unit Sales]']).rows
+      rows = sales_result.drill_through(row: 0, column: 0, return: ['[Measures].[Unit Sales]']).rows
+      assert_equal usa_rows.size, rows.size
+    end
+
     it "should not read the join conditions from a member key that contains a join condition" do
       dialect = @olap.raw_mondrian_connection.getSchema.getDialect
       quoted = ->(name) { dialect.quoteIdentifier(MONDRIAN_DRIVER == 'oracle' ? name.upcase : name) }
