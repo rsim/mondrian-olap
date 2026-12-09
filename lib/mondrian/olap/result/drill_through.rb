@@ -885,11 +885,14 @@ module Mondrian
         end
 
         # A dialect writes a numeric value into the SQL without quotes. A level of a numeric type can read
-        # its keys from a text column, so the key is checked as Mondrian checks its own member constraints.
+        # its keys from a text column, so the key must be a decimal number. MySQL and SQL Server compare
+        # a hexadecimal number with a text column as a string.
+        DECIMAL_NUMBER_REGEXP = /\A[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\z/
+
         def self.quoted_key(member, dialect)
           key = member.getKey
           datatype = member.getLevel.getDatatype
-          if datatype.isNumeric && !Float(key.to_s, exception: false)
+          if datatype.isNumeric && !key.to_s.match?(DECIMAL_NUMBER_REGEXP)
             raise ArgumentError, "the key of the member #{member.getUniqueName} is not a number"
           end
 

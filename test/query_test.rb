@@ -1537,11 +1537,16 @@ describe "Query" do
       assert_raises(ArgumentError) { sales_and_shipments_result.call(@role_olap).drill_through(row: 0, column: 0, return: []) }
     end
 
-    it "should raise an error for a granted member key of a numeric level that is not a number" do
-      numeric_country_catalog = File.read(CATALOG_FILE).sub(/<Level name="Country" column="\w+"/, '\0 type="Numeric"')
+    it "should raise an error for a granted member key of a numeric level that is not a decimal number" do
+      hexadecimal_key_expression = "CASE WHEN country = 'USA' THEN '0x41' ELSE country END"
+      numeric_country_catalog = File.read(CATALOG_FILE).sub(
+        %r{<Level name="Country" column="\w+" uniqueMembers="true"/>},
+        %(<Level name="Country" type="Numeric" uniqueMembers="true"><KeyExpression><SQL>#{hexadecimal_key_expression}</SQL>) +
+        %(</KeyExpression></Level>)
+      )
       connect_with_sales_role(catalog_content: numeric_country_catalog) do
         hierarchy_grant hierarchy: '[Customers]', access: 'custom' do
-          member_grant member: '[Customers].[USA]', access: 'all'
+          member_grant member: '[Customers].[0x41]', access: 'all'
         end
       end
       assert_raises(ArgumentError) { sales_result.drill_through(row: 0, column: 0) }
