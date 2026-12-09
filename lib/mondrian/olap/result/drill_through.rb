@@ -468,9 +468,7 @@ module Mondrian
               sql_options = {
                 dialect: dialect,
                 sql_query: sql_query,
-                max_alias_length: max_alias_length,
                 params: params,
-                column_aliases: [],
                 base_cube: base_cube
               }
 
@@ -499,6 +497,12 @@ module Mondrian
                 if role && !return_field_accessible?(level_or_member, role, schema_reader.withLocus)
                   return_fields[i].merge!(column_expression: nil, denied: true)
                 end
+              end
+
+              column_labels = return_fields.map { |return_field| return_field[:column_label] }
+              aliases = column_aliases(column_labels, max_alias_length, unique: params[:native_columns])
+              aliases.each_with_index do |column_alias, i|
+                return_fields[i][:column_alias] = quoted_alias(column_alias, dialect)
               end
             end
 
@@ -544,7 +548,6 @@ module Mondrian
           member = drill_through_cube_level(field[:member], options[:base_cube])
           dialect = options[:dialect]
           sql_query = options[:sql_query]
-          max_alias_length = options[:max_alias_length]
           params = options[:params]
 
           field[:quoted_table_name] = quoted_table_name(member, dialect)
@@ -584,30 +587,24 @@ module Mondrian
 
           # Mondrian native drill through adds the key suffix only to a level with a name column.
           key_suffix = field[:type] == :key && (!params[:native_columns] || member.getNameExp)
-          column_alias = key_suffix ? "#{field[:name]} (Key)" : field[:name]
-          column_alias =
-            if params[:native_columns]
-              unique_column_alias(column_alias, options[:column_aliases], max_alias_length)
-            elsif max_alias_length
-              column_alias[0, max_alias_length]
-            else
-              column_alias
-            end
-          field[:column_alias] = quoted_alias(column_alias, dialect)
+          field[:column_label] = key_suffix ? "#{field[:name]} (Key)" : field[:name]
         end
 
         # Mondrian native drill through (DrillThroughQuerySpec makeAlias) appends a numeric suffix to a repeated
         # column alias, e.g. to the same level name of two hierarchies.
-        def self.unique_column_alias(column_alias, column_aliases, max_alias_length)
-          unique_alias = max_alias_length ? column_alias[0, max_alias_length] : column_alias
-          index = 0
-          while column_aliases.include?(unique_alias)
-            suffix = "_#{index}"
-            unique_alias = (max_alias_length ? column_alias[0, max_alias_length - suffix.length] : column_alias) + suffix
-            index += 1
+        def self.column_aliases(column_labels, max_alias_length, unique:)
+          used_aliases = []
+          column_labels.map do |column_label|
+            column_alias = max_alias_length ? column_label[0, max_alias_length] : column_label
+            index = 0
+            while unique && used_aliases.include?(column_alias)
+              suffix = "_#{index}"
+              column_alias = (max_alias_length ? column_label[0, max_alias_length - suffix.length] : column_label) + suffix
+              index += 1
+            end
+            used_aliases << column_alias
+            column_alias
           end
-          column_aliases << unique_alias
-          unique_alias
         end
 
         # Mondrian Dialect quoteIdentifier does not escape a value that starts and ends with the quote string,
