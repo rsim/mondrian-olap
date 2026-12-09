@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alias of the drill through SQL. The quote characters and backslashes are removed from the column
   aliases now. Without identifier quoting in the JDBC driver, the non-word characters are replaced
   with underscores.
+- Drill through read the outer join conditions of the return field tables from the WHERE clause of
+  the Mondrian SQL, so a member key of the cell which contained a join condition changed the joins.
+  The join conditions are read from the cube star now.
 - After some sequences of queries, a query could fail with the
   `Query required more than 12 iterations` error, when the cached segments with different member
   value lists were rolled up.
