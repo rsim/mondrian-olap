@@ -144,27 +144,27 @@ module Mondrian
           sql_non_extended = rolap_cell.getDrillThroughSQL(return_expressions, false)
           sql_extended = rolap_cell.getDrillThroughSQL(return_expressions, true)
 
-          if clauses = sql_clauses(sql_non_extended, /\Aselect (.*) from (.*) where (.*) order by (.*)\Z/m)
+          if clauses = sql_clauses_match(sql_non_extended, /\Aselect (.*) from (.*) where (.*) order by (.*)\Z/m)
             _select, non_extended_from, non_extended_where = clauses
           # The latest Mondrian version sometimes returns sql_non_extended without order by
-          elsif clauses = sql_clauses(sql_non_extended, /\Aselect (.*) from (.*) where (.*)\Z/m)
+          elsif clauses = sql_clauses_match(sql_non_extended, /\Aselect (.*) from (.*) where (.*)\Z/m)
             _select, non_extended_from, non_extended_where = clauses
           # If drill through total measure with just all members selection
-          elsif clauses = sql_clauses(sql_non_extended, /\Aselect (.*) from (.*?)(?: order by (.*))?\Z/m)
+          elsif clauses = sql_clauses_match(sql_non_extended, /\Aselect (.*) from (.*?)(?: order by (.*))?\Z/m)
             non_extended_from = clauses[1]
             non_extended_where = "1 = 1" # dummy true condition
           else
             raise ArgumentError, "cannot parse drill through SQL: #{sql_non_extended}"
           end
 
-          if clauses = sql_clauses(sql_extended, /\Aselect (.*) from (.*) where (.*) order by (.*)\Z/m)
+          if clauses = sql_clauses_match(sql_extended, /\Aselect (.*) from (.*) where (.*) order by (.*)\Z/m)
             extended_select, extended_from, _where, extended_order_by = clauses
           # If only measures are selected then there will be no order by
-          elsif clauses = sql_clauses(sql_extended, /\Aselect (.*) from (.*) where (.*)\Z/m)
+          elsif clauses = sql_clauses_match(sql_extended, /\Aselect (.*) from (.*) where (.*)\Z/m)
             extended_select, extended_from = clauses
             extended_order_by = +''
           # If the cell and the return fields do not constrain any dimension table
-          elsif clauses = sql_clauses(sql_extended, /\Aselect (.*) from (.*?)(?: order by (.*))?\Z/m)
+          elsif clauses = sql_clauses_match(sql_extended, /\Aselect (.*) from (.*?)(?: order by (.*))?\Z/m)
             extended_select, extended_from, extended_order_by = clauses
             extended_order_by ||= +''
           else
@@ -822,7 +822,8 @@ module Mondrian
         # each quoted text are replaced by underscores. Mondrian doubles a quote character inside a quoted text.
         QUOTED_TEXT_REGEXP = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`/
 
-        def self.sql_clauses(sql, clauses_regexp)
+        # The clauses of the SQL which the regexp finds, or nil when the regexp does not match.
+        def self.sql_clauses_match(sql, clauses_regexp)
           # Mondrian returns no SQL for a cell which it cannot drill through.
           return unless sql
 
