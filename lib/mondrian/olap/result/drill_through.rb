@@ -276,9 +276,13 @@ module Mondrian
           schema_reader = result.getCube.getSchemaReader.withLocus
           # Mondrian selects the columns of the drill through cell request, which depend on the cell members.
           # For example, it omits the country of a cell with a state of unique members.
-          request_columns = Java::MondrianRolap::RolapAggregationManager.
-            makeDrillThroughRequest(cell_members, true, result.getCube, Java::JavaUtil::ArrayList.new).
-            getConstrainedColumns.to_a
+          request = Java::MondrianRolap::RolapAggregationManager.
+            makeDrillThroughRequest(cell_members, true, result.getCube, Java::JavaUtil::ArrayList.new)
+          # Mondrian makes no request when no base cube has all the cell members, for example for a calculated
+          # measure of two cubes of a virtual cube. Mondrian generates no drill through SQL for such a cell either.
+          raise ArgumentError, "cannot drill through the cell" unless request
+
+          request_columns = request.getConstrainedColumns.to_a
 
           levels = members.flat_map do |member|
             hierarchy = member.getHierarchy

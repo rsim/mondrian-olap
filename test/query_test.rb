@@ -1525,6 +1525,17 @@ describe "Query" do
       assert_equal 5, rows.size
       assert rows.all? { |row| row[unrestricted_labels.index('Product Family')] == 'Drink' }
     end
+
+    it "should raise the error of Mondrian for a calculated measure of two cubes of a virtual cube without return fields" do
+      sales_and_shipments_result = lambda do |olap|
+        olap.from('Sales and Warehouse').
+          with_member('[Measures].[Sales and Shipments]').as('[Measures].[Unit Sales] + [Measures].[Units Shipped]').
+          columns('[Measures].[Sales and Shipments]').execute
+      end
+      assert_raises(ArgumentError) { sales_and_shipments_result.call(@olap).drill_through(row: 0, column: 0, return: []) }
+      connect_with_drink_role
+      assert_raises(ArgumentError) { sales_and_shipments_result.call(@role_olap).drill_through(row: 0, column: 0, return: []) }
+    end
   end
 
   describe "drill through cell with several roles" do
