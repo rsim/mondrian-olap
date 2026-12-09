@@ -583,8 +583,6 @@ module Mondrian
                   column.getExpression sql_query
                 end
               end
-            when :name_or_key
-              member.getNameExp&.getExpression(sql_query) || member.getKeyExp&.getExpression(sql_query)
             else
               if member.respond_to? :getKeyExp
                 field[:type] = :key
