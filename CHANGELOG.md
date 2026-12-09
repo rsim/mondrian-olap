@@ -45,7 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A drill through return field of a virtual cube read the column of another table alias, when the
   drill through cube joins the dimension table of the field more than once.
 - The property name of a `Property()` drill through return field was not escaped in the column
-  alias of the drill through SQL. The quote characters are removed from the column aliases now.
+  alias of the drill through SQL. The quote characters and backslashes are removed from the column
+  aliases now. Without identifier quoting in the JDBC driver, the non-word characters are replaced
+  with underscores.
 - After some sequences of queries, a query could fail with the
   `Query required more than 12 iterations` error, when the cached segments with different member
   value lists were rolled up.
