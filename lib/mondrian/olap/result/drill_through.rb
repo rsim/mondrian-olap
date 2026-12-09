@@ -613,14 +613,15 @@ module Mondrian
         # Mondrian Dialect quoteIdentifier does not escape a value that starts and ends with the quote string,
         # and it does not quote at all when the JDBC driver reports an empty quote string. The property name
         # of a return field comes from the caller, so the alias must not contain the quote string. Oracle does
-        # not allow an escaped quote string in an identifier, so the quote string is removed. A JDBC driver
-        # without identifier quoting may also report a blank quote string.
+        # not allow an escaped quote string in an identifier, so the quote string is removed. ClickHouse reads
+        # a backslash in a quoted identifier as an escape character, so backslashes are removed too.
+        # A JDBC driver without identifier quoting may also report a blank quote string.
         def self.quoted_alias(column_alias, dialect)
           quote = dialect.getQuoteIdentifierString
           if quote.nil? || quote.strip.empty?
             column_alias.gsub(/\W/, '_')
           else
-            dialect.quoteIdentifier(column_alias.gsub(quote, ''))
+            dialect.quoteIdentifier(column_alias.delete('\\').gsub(quote, ''))
           end
         end
 

@@ -976,6 +976,13 @@ describe "Query" do
       assert_equal ['a, 1 AS b'], drill_through.column_labels
     end
 
+    it "should return a property name with a backslash as one column alias without the backslash" do
+      # ClickHouse would read the backslash as an escape of the closing quote of the first alias.
+      drill_through = @result.drill_through(row: 0, column: 0, max_rows: 1,
+        return: ["Property([Customers].[Name], 'a\\')", "Property([Customers].[Name], ', 1 AS b')"])
+      assert_equal ['a', ', 1 AS b'], drill_through.column_labels
+    end
+
     it "should return member name and property values" do
       @drill_through = @result.drill_through(row: 0, column: 0,
         return: [
