@@ -753,7 +753,8 @@ module Mondrian
           depth < access_details.getBottomLevelDepth && partly_accessible?(member, access, access_details)
         end
 
-        # Mondrian UnionHierarchyAccessImpl returns the smallest top level depth of the union roles.
+        # Mondrian UnionHierarchyAccessImpl returns the smallest top level depth of the union roles that limit
+        # the top level.
         # A role denies the members above its own top level, also the ancestors of the members it grants,
         # so the union role denies them when no other role grants them.
         def self.deepest_top_level_depth(hierarchy, role)
