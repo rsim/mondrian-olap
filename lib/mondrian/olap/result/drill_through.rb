@@ -868,9 +868,11 @@ module Mondrian
         MAX_IN_LIST_SIZE = 1000
 
         # The members are of the same level. Mondrian stores a NULL key as the sqlNullValue marker object.
+        # A key expression of the schema is written into the SQL as it is, so an expression with an operator
+        # of a lower precedence than the comparison, such as OR, is put in parentheses.
         def self.members_key_condition(members, options)
           key_column = members.first.getLevel.getBaseStarKeyColumn(options[:base_cube])
-          key_expression = key_column.generateExprString(options[:sql_query])
+          key_expression = "(#{key_column.generateExprString(options[:sql_query])})"
           null_key_members, key_members = members.partition { |member| member.getKey == SQL_NULL_KEY }
           key_conditions = key_members.each_slice(MAX_IN_LIST_SIZE).map do |members_slice|
             quoted_keys = members_slice.map { |member| quoted_key(member, options[:dialect]) }
