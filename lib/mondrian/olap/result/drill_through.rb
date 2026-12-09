@@ -219,19 +219,18 @@ module Mondrian
 
           new_from_parts = non_extended_from.split(/,\s*/)
           outer_join_from_parts = extended_from.split(/,\s*/) - new_from_parts
-          where_parts = extended_where.split(' and ')
-          outer_join_conditions = {}
+          star_joins = star_joins_by_alias(base_cube) unless outer_join_from_parts.empty?
 
           outer_join_from_parts.each do |part|
             part_elements = part.split(/\s+/)
             # First is original table, then optional 'as' and the last is alias
             table_alias = part_elements.last
-            join_conditions = where_parts.select do |where_part|
-              where_part.include?(" = #{table_alias}.")
+            unless star_join = star_joins[table_alias]
+              raise ArgumentError, "cannot find outer join table #{table_alias} in drill through SQL: #{sql_extended}"
             end
-            outer_join_conditions[table_alias] = join_conditions
-            outer_join = " left outer join #{part} on (#{join_conditions.join(' and ')})"
-            left_table_alias = join_conditions.first.split('.').first
+
+            outer_join = " left outer join #{part} on (#{star_join[:condition]})"
+            left_table_alias = star_join[:left_table_alias]
 
             if left_table_from_part = new_from_parts.detect { |from_part| from_part.include?(left_table_alias) }
               left_table_from_part << outer_join
@@ -249,7 +248,7 @@ module Mondrian
             new_where += " AND (#{not_null_condition})"
           end
           role_conditions.each do |condition|
-            new_where += " AND (#{role_condition_sql(condition, outer_join_conditions)})"
+            new_where += " AND (#{role_condition_sql(condition)})"
           end
 
           sql = "select #{new_select} from #{new_from} where #{new_where}"
@@ -700,9 +699,8 @@ module Mondrian
         # A fact row without a row of an outer joined table belongs to no member of its hierarchy, but it
         # matches the IS NULL condition of a granted member with a NULL key. The join conditions of the role
         # condition tables exclude these rows, as the inner joins of the Mondrian cell queries do.
-        def self.role_condition_sql(condition, outer_join_conditions)
-          join_conditions = outer_join_conditions.values_at(*condition[:table_aliases]).compact.flatten
-          sql = ["(#{condition[:sql]})", *join_conditions].join(' AND ')
+        def self.role_condition_sql(condition)
+          sql = ["(#{condition[:sql]})", *condition[:join_conditions]].join(' AND ')
           condition[:null_foreign_key] ? "#{sql} OR #{condition[:null_foreign_key]} IS NULL" : sql
         end
 
@@ -808,15 +806,44 @@ module Mondrian
         end
 
         def self.restriction_condition(levels, member_conditions, options)
-          table_aliases = levels.map do |level|
-            options[:dialect].quoteIdentifier(level.getBaseStarKeyColumn(options[:base_cube]).getTable.getAlias)
-          end
+          level_tables = levels.map { |level| level.getBaseStarKeyColumn(options[:base_cube]).getTable }
+          joined_tables = joined_star_tables(level_tables)
           {
             # No row is accessible when the role grants no member.
             sql: member_conditions.empty? ? '1 = 0' : member_conditions.join(' OR '),
             levels: levels,
-            table_aliases: table_aliases.uniq
+            join_conditions: joined_tables.map { |table| table.getJoinCondition.toString(options[:sql_query]) }
           }
+        end
+
+        # The tables which join the fact table to the given tables, with the given tables.
+        def self.joined_star_tables(star_tables)
+          star_tables.flat_map do |table|
+            joined_tables = []
+            while table.getParentTable
+              joined_tables << table
+              table = table.getParentTable
+            end
+            joined_tables
+          end.uniq
+        end
+
+        # Mondrian writes the member keys of the cell as string literals into the WHERE clause of the drill through
+        # SQL, and a key can contain a text which looks like a join condition. So the outer join conditions are
+        # read from the star and not from the SQL.
+        def self.star_joins_by_alias(base_cube)
+          dialect = base_cube.getSchema.getDialect
+          sql_query = Java::mondrian.rolap.sql.SqlQuery.new(dialect)
+          tables = base_cube.getStar.getFactTable.getChildren.to_a
+          star_joins = {}
+          while table = tables.shift
+            star_joins[dialect.quoteIdentifier(table.getAlias)] = {
+              condition: table.getJoinCondition.toString(sql_query),
+              left_table_alias: dialect.quoteIdentifier(table.getParentTable.getAlias)
+            }
+            tables.concat(table.getChildren.to_a)
+          end
+          star_joins
         end
 
         SQL_NULL_KEY = Java::MondrianRolap::RolapUtil.sqlNullValue
