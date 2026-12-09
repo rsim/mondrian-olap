@@ -1610,6 +1610,26 @@ describe "Query" do
       SQL
       assert_equal ['Burnaby'], rows.flatten.uniq
     end
+
+    def burnaby_result_with_california_and_burnaby_roles
+      @roles_olap.role_names = ['California', 'Burnaby']
+      @roles_olap.from('Sales').columns('[Measures].[Unit Sales]').rows('[Customers].[Canada].[BC].[Burnaby]').execute
+    end
+
+    it "should return the state of a member that a role grants below the top level without values" do
+      assert_nil @roles_olap.tap { |olap| olap.role_names = ['California', 'Burnaby'] }.
+        cube('Sales').member('[Customers].[Canada].[BC]')
+      rows = burnaby_result_with_california_and_burnaby_roles.drill_through(row: 0, column: 0,
+        return: ['[Customers].[State Province]', '[Customers].[City]']).rows
+      refute_empty rows
+      assert_equal [[nil, 'Burnaby']], rows.uniq
+    end
+
+    it "should not return the state of a member that a role grants below the top level without return fields" do
+      labels = burnaby_result_with_california_and_burnaby_roles.drill_through(row: 0, column: 0, max_rows: 1).column_labels
+      assert_includes labels, 'City'
+      refute_includes labels, 'State Province'
+    end
   end
 
   describe "drill through cell with a role on parent child and nullable hierarchies" do

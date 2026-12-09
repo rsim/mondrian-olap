@@ -393,25 +393,36 @@ module Mondrian
           return true unless access_details = role.getAccessDetails(hierarchy)
 
           level.getDepth.between?(access_details.getTopLevelDepth, access_details.getBottomLevelDepth) &&
-          member_roots_reach_level?(level, role, schema_reader)
+          union_level_accessible?(level, role, schema_reader)
         end
 
-        # The access details of a union role have the deepest bottom level of its roles, although each role
-        # grants its members only down to its own bottom level. A level below a granted member is accessible
-        # when a role of the union grants this member completely and its bottom level reaches the level.
-        def self.member_roots_reach_level?(level, role, schema_reader)
+        # The access details of a union role have the smallest top level and the deepest bottom level of its roles,
+        # although each role grants its members only within its own levels. For each granted member, a level above
+        # the member is accessible when the union grants the ancestor of the member on the level. A level below
+        # the member is accessible when a role of the union grants the member completely and its bottom level
+        # reaches the level.
+        def self.union_level_accessible?(level, role, schema_reader)
           roles = union_roles(role)
           return true if roles.size == 1
 
           hierarchy = level.getHierarchy
           accessible_member_roots(hierarchy, role, schema_reader).all? do |member|
-            member.getLevel.getDepth >= level.getDepth ||
-            roles.any? do |union_role|
-              union_role.getAccess(member) == ALL_ACCESS &&
-              ((access_details = union_role.getAccessDetails(hierarchy)).nil? ||
-                level.getDepth <= access_details.getBottomLevelDepth)
+            if member.getLevel.getDepth >= level.getDepth
+              role.getAccess(ancestor_on_level(member, level)) != NONE_ACCESS
+            else
+              roles.any? do |union_role|
+                union_role.getAccess(member) == ALL_ACCESS &&
+                ((access_details = union_role.getAccessDetails(hierarchy)).nil? ||
+                  level.getDepth <= access_details.getBottomLevelDepth)
+              end
             end
           end
+        end
+
+        def self.ancestor_on_level(member, level)
+          ancestor = member
+          ancestor = ancestor.getParentMember while ancestor.getLevel.getDepth > level.getDepth
+          ancestor
         end
 
         # Mondrian UnionRoleImpl keeps its roles in a private list, and a role of the union may be a union too.
