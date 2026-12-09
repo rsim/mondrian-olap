@@ -841,9 +841,17 @@ module Mondrian
           key_conditions.size == 1 ? key_conditions.first : "(#{key_conditions.join(' OR ')})"
         end
 
+        # A dialect writes a numeric value into the SQL without quotes. A level of a numeric type can read
+        # its keys from a text column, so the key is checked as Mondrian checks its own member constraints.
         def self.quoted_key(member, dialect)
+          key = member.getKey
+          datatype = member.getLevel.getDatatype
+          if datatype.isNumeric && !Float(key.to_s, exception: false)
+            raise ArgumentError, "the key of the member #{member.getUniqueName} is not a number"
+          end
+
           buffer = Java::JavaLang::StringBuilder.new
-          dialect.quote(buffer, member.getKey, member.getLevel.getDatatype)
+          dialect.quote(buffer, key, datatype)
           buffer.toString
         end
       end

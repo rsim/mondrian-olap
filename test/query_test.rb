@@ -1119,17 +1119,17 @@ describe "Query" do
     end
 
     # Connects to the test schema with an added role and uses this role.
-    def connect_with_role(&grants)
+    def connect_with_role(catalog_content: File.read(CATALOG_FILE), &grants)
       @role_olap&.close
       role_name = 'Drill through role'
       role_xml = Nokogiri::XML(Mondrian::OLAP::Schema::Role.new(role_name, &grants).to_xml).root.to_xml
-      catalog_content = File.read(CATALOG_FILE).sub('</Schema>', "#{role_xml}\n</Schema>")
+      catalog_content = catalog_content.sub('</Schema>', "#{role_xml}\n</Schema>")
       @role_olap = Mondrian::OLAP::Connection.create(CONNECTION_PARAMS.merge(catalog_content: catalog_content))
       @role_olap.role_name = role_name
     end
 
-    def connect_with_sales_role(&cube_grants)
-      connect_with_role do
+    def connect_with_sales_role(catalog_content: File.read(CATALOG_FILE), &cube_grants)
+      connect_with_role(catalog_content: catalog_content) do
         schema_grant access: 'none' do
           cube_grant cube: 'Sales', access: 'all', &cube_grants
         end
@@ -1535,6 +1535,16 @@ describe "Query" do
       assert_raises(ArgumentError) { sales_and_shipments_result.call(@olap).drill_through(row: 0, column: 0, return: []) }
       connect_with_drink_role
       assert_raises(ArgumentError) { sales_and_shipments_result.call(@role_olap).drill_through(row: 0, column: 0, return: []) }
+    end
+
+    it "should raise an error for a granted member key of a numeric level that is not a number" do
+      numeric_country_catalog = File.read(CATALOG_FILE).sub(/<Level name="Country" column="\w+"/, '\0 type="Numeric"')
+      connect_with_sales_role(catalog_content: numeric_country_catalog) do
+        hierarchy_grant hierarchy: '[Customers]', access: 'custom' do
+          member_grant member: '[Customers].[USA]', access: 'all'
+        end
+      end
+      assert_raises(ArgumentError) { sales_result.drill_through(row: 0, column: 0) }
     end
   end
 
