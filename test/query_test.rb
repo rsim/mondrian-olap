@@ -1870,6 +1870,13 @@ describe "Query" do
             end
           end
         end
+        role 'Promotion customers' do
+          schema_grant access: 'none' do
+            cube_grant cube: 'Sales Virtual', access: 'all' do
+              dimension_grant dimension: '[Customers]', access: 'none'
+            end
+          end
+        end
         role 'Canada promotion customers' do
           schema_grant access: 'none' do
             cube_grant cube: 'Sales Virtual', access: 'all' do
@@ -1938,6 +1945,19 @@ describe "Query" do
       assert_equal [nil], store_costs.call
       @olap.role_name = 'Canada promotion customers'
       assert_equal [nil], store_costs.call
+    ensure
+      @olap.role_name = 'Canada promotion customers'
+    end
+
+    it "should return a level of another cube without values when the role denies a level of the same table" do
+      skip "ClickHouse rejects the same alias of the two Country fields" if MONDRIAN_DRIVER == 'clickhouse'
+      @olap.role_name = 'Promotion customers'
+      result = @olap.from('Sales Virtual').columns('[Measures].[Store Cost]').execute
+      rows = result.drill_through(row: 0, column: 0,
+        return: ['[Customers].[Country]', '[Promotion Customers].[Country]', '[Measures].[Store Cost]']).rows
+      refute_empty rows
+      # Oracle returns the empty string of a field without values as NULL.
+      assert_equal [[nil, '']], rows.map { |row| [row[0], row[1].to_s] }.uniq
     ensure
       @olap.role_name = 'Canada promotion customers'
     end

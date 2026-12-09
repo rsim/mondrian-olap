@@ -181,8 +181,7 @@ module Mondrian
               column_alias = return_fields[i][:column_alias]
               column_expression = return_fields[i][:column_expression]
               quoted_table_name = return_fields[i][:quoted_table_name]
-              # Another cube of a virtual cube may use the same tables, and its fields have no values in Mondrian.
-              other_cube_field = params[:native_columns] && !drill_through_cube_element?(return_fields[i][:member], base_cube)
+              other_cube_field = other_cube_field?(return_fields[i], base_cube, native_columns: params[:native_columns])
               new_select_columns <<
                 if column_expression && !other_cube_field &&
                     (!quoted_table_name || extended_from.include?(quoted_table_name))
@@ -342,6 +341,15 @@ module Mondrian
             use_name_field ? "Name(#{element.getUniqueName})" : element.getUniqueName
           end
           level_fields(cube_levels, base_cube) + cube_members.map(&:getUniqueName) + other_cube_fields
+        end
+
+        # Another cube of a virtual cube may use the same tables, and its fields have no values in Mondrian.
+        # A level of another cube is not selected at all, because the drill through cube may join its table alias
+        # for another hierarchy, which the role may deny.
+        def self.other_cube_field?(field, base_cube, native_columns:)
+          return false if drill_through_cube_element?(field[:member], base_cube)
+
+          native_columns || field[:member].is_a?(Java::MondrianOlap::Level)
         end
 
         # A level or a stored measure of another cube of a virtual cube does not belong to the drill through cube.
