@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Drill through read the outer join conditions of the return field tables from the WHERE clause of
   the Mondrian SQL, so a member key of the cell which contained a join condition changed the joins.
   The join conditions are read from the cube star now.
+- Drill through could find the FROM and WHERE clauses of the Mondrian SQL inside the string literal
+  of a member key of the cell, so a key with SQL keywords changed the drill through SQL. The quoted
+  texts are skipped now when the clauses are found.
 - After some sequences of queries, a query could fail with the
   `Query required more than 12 iterations` error, when the cached segments with different member
   value lists were rolled up.

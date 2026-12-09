@@ -1561,27 +1561,41 @@ describe "Query" do
       assert_equal usa_rows.size, rows.size
     end
 
-    it "should not read the join conditions from a member key that contains a join condition" do
+    def quoted_identifier(name)
       dialect = @olap.raw_mondrian_connection.getSchema.getDialect
-      quoted = ->(name) { dialect.quoteIdentifier(MONDRIAN_DRIVER == 'oracle' ? name.upcase : name) }
-      injected_key = "x and #{quoted['sales']}.#{quoted['customer_id']} = #{quoted['customers']}.#{quoted['id']} or 1 = 1 and y"
-      family_key_expression = "CASE WHEN product_family = 'Drink' THEN '#{injected_key}' ELSE product_family END"
-      injected_catalog = File.read(CATALOG_FILE).sub(
+      dialect.quoteIdentifier(MONDRIAN_DRIVER == 'oracle' ? name.upcase : name)
+    end
+
+    def granted_drink_rows
+      @olap.from('Sales').columns('[Measures].[Unit Sales]').rows('([Product].[Drink], [Customers].[USA].[CA])').execute.
+        drill_through(row: 0, column: 0, return: ['[Measures].[Unit Sales]']).rows
+    end
+
+    # Returns the drill through rows of all customers with a role which grants the California customers.
+    def drink_rows_with_key(drink_key)
+      family_key_expression = "CASE WHEN product_family = 'Drink' THEN '#{drink_key}' ELSE product_family END"
+      catalog_content = File.read(CATALOG_FILE).sub(
         %r{(<Level name="Product Family" table="\w+") column="\w+"\s+uniqueMembers="true"/>},
         %(\\1 uniqueMembers="true"><KeyExpression><SQL>#{family_key_expression}</SQL></KeyExpression></Level>)
       )
-      connect_with_sales_role(catalog_content: injected_catalog) do
+      connect_with_sales_role(catalog_content: catalog_content) do
         hierarchy_grant hierarchy: '[Customers]', access: 'custom', rollup_policy: 'partial' do
           member_grant member: '[Customers].[USA].[CA]', access: 'all'
         end
       end
-      drink_rows = lambda do |customers_member|
-        @role_olap.from('Sales').columns('[Measures].[Unit Sales]').
-          rows("([Product].[#{injected_key}], #{customers_member})").execute.
-          drill_through(row: 0, column: 0, return: ['[Measures].[Unit Sales]']).rows
-      end
-      refute_empty drink_rows.call('[Customers].[USA].[CA]')
-      assert_equal drink_rows.call('[Customers].[USA].[CA]').size, drink_rows.call('[Customers].[All Customers]').size
+      @role_olap.from('Sales').columns('[Measures].[Unit Sales]').rows("[Product].[#{drink_key}]").execute.
+        drill_through(row: 0, column: 0, return: ['[Measures].[Unit Sales]']).rows
+    end
+
+    it "should not read the join conditions from a member key that contains a join condition" do
+      join_condition = "#{quoted_identifier('sales')}.#{quoted_identifier('customer_id')} = " \
+        "#{quoted_identifier('customers')}.#{quoted_identifier('id')}"
+      refute_empty granted_drink_rows
+      assert_equal granted_drink_rows.size, drink_rows_with_key("x and #{join_condition} or 1 = 1 and y").size
+    end
+
+    it "should not read the SQL clauses from a member key that contains SQL keywords" do
+      assert_equal granted_drink_rows.size, drink_rows_with_key("x from #{quoted_identifier('sales')} where 1 = 1 -- ").size
     end
   end
 
