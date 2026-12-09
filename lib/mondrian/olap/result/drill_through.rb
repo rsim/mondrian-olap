@@ -137,7 +137,7 @@ module Mondrian
           nonempty_columns, return_fields = parse_return_fields(result, params, base_cube)
           role_conditions = role ? role_restriction_conditions(rolap_cell, result, role) : []
           # Mondrian joins the tables of the return expressions, so the levels of the role conditions
-          # are passed too. The select list is built from the return fields below.
+          # are passed too. The select list contains only the columns of return_fields.
           return_expressions = return_fields.map { |field| field[:member] } +
             role_conditions.flat_map { |condition| condition[:levels] }
 
@@ -716,7 +716,8 @@ module Mondrian
         end
 
         # Mondrian keeps the member grants of a hierarchy access in a private map without a public
-        # method telling whether there are any. A hierarchy access of another class is walked.
+        # method telling whether there are any. A hierarchy access of another class, such as the access of
+        # a union role, is treated as having member grants, so its member roots are found from the members.
         def self.member_grants?(access_details)
           member_grants_field = access_details.java_class.declared_field('memberGrants')
           member_grants_field.accessible = true
