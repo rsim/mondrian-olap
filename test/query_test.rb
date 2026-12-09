@@ -1552,25 +1552,47 @@ describe "Query" do
       assert_raises(ArgumentError) { sales_result.drill_through(row: 0, column: 0) }
     end
 
+    def gender_key_expression_catalog(key_expression)
+      File.read(CATALOG_FILE).sub(
+        %r{<Level name="Gender" column="\w+" uniqueMembers="true"/>},
+        %(<Level name="Gender" uniqueMembers="true"><KeyExpression><SQL>#{key_expression}</SQL></KeyExpression></Level>)
+      )
+    end
+
+    def gender_or_expression
+      "gender = 'F' OR city = 'Altadena'"
+    end
+
     it "should compare a key expression with an operator of a lower precedence than the comparison as one operand" do
       # Mondrian reads the members of a Boolean key expression without parentheses only from MySQL.
       skip "only MySQL loads the members of the key expression" unless MONDRIAN_DRIVER == 'mysql'
       granted_rows = lambda do |key_expression|
-        catalog_content = File.read(CATALOG_FILE).sub(
-          %r{<Level name="Gender" column="\w+" uniqueMembers="true"/>},
-          %(<Level name="Gender" uniqueMembers="true"><KeyExpression><SQL>#{key_expression}</SQL></KeyExpression></Level>)
-        )
-        connect_with_sales_role(catalog_content: catalog_content) do
+        connect_with_sales_role(catalog_content: gender_key_expression_catalog(key_expression)) do
           hierarchy_grant hierarchy: '[Gender]', access: 'custom' do
             member_grant member: '[Gender].[0]', access: 'all'
           end
         end
         sales_result.drill_through(row: 0, column: 0, return: ['[Measures].[Unit Sales]']).rows
       end
-      or_expression = "gender = 'F' OR city = 'Altadena'"
-      parenthesized_rows = granted_rows.call("(#{or_expression})")
+      parenthesized_rows = granted_rows.call("(#{gender_or_expression})")
       refute_empty parenthesized_rows
-      assert_equal parenthesized_rows.size, granted_rows.call(or_expression).size
+      assert_equal parenthesized_rows.size, granted_rows.call(gender_or_expression).size
+    end
+
+    it "should add the role conditions to a cell condition of a key expression with an operator of a lower precedence" do
+      skip "only MySQL loads the members of the key expression" unless MONDRIAN_DRIVER == 'mysql'
+      granted_rows = lambda do |key_expression|
+        connect_with_sales_role(catalog_content: gender_key_expression_catalog(key_expression)) do
+          hierarchy_grant hierarchy: '[Customers]', access: 'custom' do
+            member_grant member: '[Customers].[Mexico]', access: 'all'
+          end
+        end
+        @role_olap.from('Sales').columns('[Measures].[Unit Sales]').rows('[Gender].[1]').execute.
+          drill_through(row: 0, column: 0, return: ['[Measures].[Unit Sales]']).rows
+      end
+      parenthesized_rows = granted_rows.call("(#{gender_or_expression})")
+      refute_empty parenthesized_rows
+      assert_equal parenthesized_rows.size, granted_rows.call(gender_or_expression).size
     end
 
     it "should apply the table filter of a dimension that only the role condition joins" do

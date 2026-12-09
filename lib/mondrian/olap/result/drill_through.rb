@@ -232,7 +232,9 @@ module Mondrian
 
           new_from = new_from_parts.join(', ')
 
-          new_where = non_extended_where
+          # Mondrian writes a key expression into its conditions without parentheses. Its WHERE clause is put in
+          # parentheses, so that an OR in a key expression does not apply to the nonempty and role conditions.
+          new_where = "(#{non_extended_where})"
           if nonempty_columns && !nonempty_columns.empty?
             not_null_condition = nonempty_columns.map { |c| "(#{c}) IS NOT NULL" }.join(' OR ')
             new_where += " AND (#{not_null_condition})"
