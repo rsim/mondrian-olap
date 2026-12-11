@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A cell, member or property formatter class is loaded without initialization and is instantiated
   only when it implements the expected formatter interface. Before, an MDX query with the
   `CELL_FORMATTER` property could initialize and instantiate any class on the classpath.
+- The `parent_expression` element of a level in the schema definition.
 
 ### Changed
 
@@ -33,6 +34,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Drill through with a data access role returned the rows of denied members when the return fields
+  did not include a level of the restricted hierarchy, also when no return fields were given. The
+  role restrictions are added to the drill through SQL now. A return field that the role denies is
+  returned without values, a nonempty field that the role denies does not select the rows, and the
+  default return fields exclude the levels and measures that the role denies. With the full rollup
+  policy, the fact rows without a member of the restricted hierarchy are returned too, as the cell
+  value includes them.
+- A drill through statement (`execute_drill_through`) did not apply the data access role.
+- A drill through return field of a virtual cube read the column of another table alias, when the
+  drill through cube joins the dimension table of the field more than once. A return field of a
+  level of another cube of a virtual cube is returned without values, because the drill through
+  cube may join its table alias for another hierarchy.
+- The property name of a `Property()` drill through return field was not escaped in the column
+  alias of the drill through SQL. The quote characters and backslashes are removed from the column
+  aliases now. Without identifier quoting in the JDBC driver, the non-word characters are replaced
+  with underscores.
+- Drill through read the outer join conditions of the return field tables from the WHERE clause of
+  the Mondrian SQL, so a member key of the cell which contained a join condition changed the joins.
+  The join conditions are read from the cube star now.
+- Drill through could find the FROM and WHERE clauses of the Mondrian SQL inside the string literal
+  of a member key of the cell, so a key with SQL keywords changed the drill through SQL. The quoted
+  texts are skipped now when the clauses are found.
 - After some sequences of queries, a query could fail with the
   `Query required more than 12 iterations` error, when the cached segments with different member
   value lists were rolled up.
