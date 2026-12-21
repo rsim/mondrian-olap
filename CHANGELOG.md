@@ -27,10 +27,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only when it implements the expected formatter interface. Before, an MDX query with the
   `CELL_FORMATTER` property could initialize and instantiate any class on the classpath.
 - The `parent_expression` element of a level in the schema definition.
+- The `mondrian.expCache.calculatedMembers.enable` system property (default `false`) caches the
+  value of a calculated measure within a query when its formula does not depend on all hierarchies.
+  For example, `[Customers].CurrentMember.Properties("Gender")` is evaluated once for each customer,
+  not once for each customer and month. The cache is not used for a formula which is only a cell
+  value or a constant, in non-empty mode, and for a formula or a query which uses a named set
+  position.
+- The `mondrian.expCache.reuseCheck.minStoredValues` system property (default `100000`, `0` turns
+  the check off) stops storing the values of rarely reused per-query caches. After a calculated
+  measure or a `Descendants` call has stored this many values within a query, and its cache hits
+  are fewer than a tenth of its stored values, the cache stops storing new values for the rest of
+  the query. It is not a memory limit of a query: the already stored values stay in the cache, the
+  caches with more cache hits keep growing, the counts start again after each evaluation pass, and
+  `Cache()` results are not checked.
+- The `mondrian.spi.HierarchyDependentFunction` interface lets a user-defined function declare the
+  hierarchies which its result depends on, so that its results can be cached. Any other
+  user-defined function depends on all hierarchies, as before.
 
 ### Changed
 
 - The bundled Mondrian jar is updated to mondrian-olap-java 1.5.0-SNAPSHOT.
+- Improved the calculation performance of MDX queries:
+  - `AND` and `OR` evaluate the second operand only when the first operand does not decide the
+    result. While an evaluation pass collects the missing cells, both operands are still
+    evaluated.
+  - A cell lookup first checks the segment of the last found cell.
+  - Identical `Cache()` expressions, including the automatic `Cache()` of aggregate set arguments,
+    share one cached result within a query.
+  - `Descendants` of a member is cached within a query, so, for example,
+    `Filter(Descendants([Issue].CurrentMember, ...), ...)` reads the descendants once for each
+    member, not for each cell.
+  - The expression cache keys compute their hash once and compare members by identity.
+  - Member properties are looked up with one map lookup, a virtual cube keeps the base cube key
+    columns of its levels, `PrevMember` and `NextMember` read the siblings of the parent member
+    only when needed, and the role trace messages are built only when trace logging is enabled.
+- The `LookupCube` expression is evaluated with the query start time of the source query, so the
+  functions which read the query start time, such as `CurrentDateString` and `CurrentDateMember`,
+  return the same date in both cubes.
 
 ### Fixed
 
@@ -61,6 +94,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value lists were rolled up.
 - After some sequences of queries, a query could return wrong totals, when a rolled up segment
   from the cached segments missed some member values.
+- Cached expression results could be reused in a wrong context, because some functions did not
+  report all their context dependencies. `NamedSet.Current` and `NamedSet.CurrentOrdinal` depend
+  on all hierarchies now, and `Cache()` and `Rank` do not cache an expression which uses a named set
+  position. `Rank` in a set filtered by another hierarchy could return wrong results.
+  `ParallelPeriod(<Level>)` and `PeriodsToDate(<Level>)` depend on all hierarchies when the
+  hierarchy of the level is not known at compile time, for example, with `Levels("...")`, and
+  `Existing` depends on the dependencies of its set argument as well.
 
 ## [1.4.1] - 2026-11-07
 
