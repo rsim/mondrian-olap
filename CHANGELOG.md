@@ -34,9 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value or a constant, in non-empty mode, and for a formula or a query which uses a named set
   position.
 - The `mondrian.expCache.reuseCheck.minStoredValues` system property (default `100000`, `0` turns
-  the check off) limits the memory of the per-query caches. After a calculated measure or a
-  `Descendants` call has stored this many values within a query, and its cache hits are fewer than
-  a tenth of its stored values, the cache stops storing new values for the rest of the query.
+  the check off) stops storing the values of rarely reused per-query caches. After a calculated
+  measure or a `Descendants` call has stored this many values within a query, and its cache hits
+  are fewer than a tenth of its stored values, the cache stops storing new values for the rest of
+  the query. It is not a memory limit of a query: the already stored values stay in the cache, the
+  caches with more cache hits keep growing, the counts start again after each evaluation pass, and
+  `Cache()` results are not checked.
 - The `mondrian.spi.HierarchyDependentFunction` interface lets a user-defined function declare the
   hierarchies which its result depends on, so that its results can be cached. Any other
   user-defined function depends on all hierarchies, as before.
@@ -46,7 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The bundled Mondrian jar is updated to mondrian-olap-java 1.5.0-SNAPSHOT.
 - Improved the calculation performance of MDX queries:
   - `AND` and `OR` evaluate the second operand only when the first operand does not decide the
-    result.
+    result. While an evaluation pass collects the missing cells, both operands are still
+    evaluated.
   - A cell lookup first checks the segment of the last found cell.
   - Identical `Cache()` expressions, including the automatic `Cache()` of aggregate set arguments,
     share one cached result within a query.
@@ -57,8 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Member properties are looked up with one map lookup, a virtual cube keeps the base cube key
     columns of its levels, `PrevMember` and `NextMember` read the siblings of the parent member
     only when needed, and the role trace messages are built only when trace logging is enabled.
-- `LookupCube` returns the start time of the source query, so both cubes get the same time from a
-  user-defined function such as `Now()`.
+- The `LookupCube` expression is evaluated with the query start time of the source query, so the
+  functions which read the query start time, such as `CurrentDateString` and `CurrentDateMember`,
+  return the same date in both cubes.
 
 ### Fixed
 
